@@ -147,6 +147,35 @@ func TestCrossReplicaPublisher_BatchAggregatesFailureLogs(t *testing.T) {
 	require.True(t, strings.Contains(lines[0], `"failedEndpoints"=2`), lines[0])
 }
 
+func TestCrossReplicaPublisher_BatchReadsThroughCycleRead(t *testing.T) {
+	var cycles fakeLoad
+	contributor := batchSpecContributor{spec: func() fwkdl.CrossReplicaSpec {
+		return fwkdl.CrossReplicaSpec{
+			StateKey: "cycle:test",
+			Read:     func(string) fwkdl.Cloneable { return fakeLoad(0) },
+			CycleRead: func() func(string) fwkdl.Cloneable {
+				cycles++
+				cycle := cycles
+				return func(string) fwkdl.Cloneable { return cycle }
+			},
+		}
+	}}
+	var got []fwkdl.Cloneable
+	syncer := &batchSyncer{onBatch: func(_ context.Context, spec fwkdl.CrossReplicaSpec, ids []string, _ time.Duration) map[string]error {
+		for _, id := range ids {
+			got = append(got, spec.Read(id))
+		}
+		return nil
+	}}
+	pub := testCrossReplicaPublisher(syncer, contributor)
+	for _, name := range []string{"ep-a", "ep-b"} {
+		require.True(t, pub.registerEndpoint(testEndpoint(name).GetMetadata().GetID()))
+	}
+	pub.publishAll(context.Background())
+	pub.publishAll(context.Background())
+	require.Equal(t, []fwkdl.Cloneable{fakeLoad(1), fakeLoad(1), fakeLoad(2), fakeLoad(2)}, got)
+}
+
 func TestCrossReplicaPublisher_NonBatchPublishesEachEndpoint(t *testing.T) {
 	syncer := &fakeSyncer{}
 	pub := testCrossReplicaPublisher(syncer, fakeContributor{key: "inflight:test"}, fakeContributor{key: "queue:test"})

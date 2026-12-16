@@ -155,6 +155,11 @@ type CrossReplicaSpec struct {
 	// Read returns the live local value for the given endpoint.
 	Read func(endpointID string) Cloneable
 
+	// CycleRead, when set, returns the Read one batch publish uses for all
+	// its endpoints, so a contributor can read its state once per cycle. Get
+	// and Set use Read; a runtime may ignore CycleRead.
+	CycleRead func() func(endpointID string) Cloneable
+
 	// Aggregate combines per-replica values into a single aggregate. Its output
 	// must have the same type and may be passed back as an input when Get combines
 	// the cached peer aggregate with the live local value. It must accept no
