@@ -604,7 +604,7 @@ func (f *Filter) RegisterDependencies(r fwkdl.Registrar) error {
 func (f *Filter) Extract(context.Context, fwkdl.EndpointEvent) error { return nil }
 
 // CrossReplicaState publishes, per cluster, the moved entries whose cluster it is.
-// Shortcut: each publish walks the whole table once per cluster, up to maxMovedKeys entries.
+// Shortcut: each publish walks the whole table once, up to maxMovedKeys entries.
 // Publishing only the entries changed since the last publish would bound it.
 func (f *Filter) CrossReplicaState() fwkdl.CrossReplicaSpec {
 	return fwkdl.CrossReplicaSpec{
@@ -621,6 +621,7 @@ func (f *Filter) CrossReplicaState() fwkdl.CrossReplicaSpec {
 			})
 			return keys
 		},
+		CycleRead: f.movedOf,
 		Aggregate: func(values []any) any {
 			merged := movedKeys{}
 			for _, value := range values {
@@ -633,6 +634,25 @@ func (f *Filter) CrossReplicaState() fwkdl.CrossReplicaSpec {
 			}
 			return merged
 		},
+	}
+}
+
+// movedOf walks the moved table once and returns each cluster's entries, for one publish cycle.
+func (f *Filter) movedOf() func(string) fwkdl.Cloneable {
+	byCluster := map[string]movedKeys{}
+	f.moved.Range(func(item *ttlcache.Item[uint64, movedEntry]) bool {
+		entry := item.Value()
+		if byCluster[entry.Cluster] == nil {
+			byCluster[entry.Cluster] = movedKeys{}
+		}
+		byCluster[entry.Cluster][item.Key()] = movedUse{Used: entry.Used, Home: entry.Home}
+		return true
+	})
+	return func(endpointID string) fwkdl.Cloneable {
+		if keys, ok := byCluster[endpointID]; ok {
+			return keys
+		}
+		return movedKeys{}
 	}
 }
 

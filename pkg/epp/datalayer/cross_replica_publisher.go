@@ -315,7 +315,11 @@ func (p *crossReplicaPublisher) publishAll(ctx context.Context) {
 func (p *crossReplicaPublisher) publishBatch(ctx context.Context, syncer fwkdl.CrossReplicaBatchSyncer, snapshot []types.NamespacedName, cycle *publishCycle) {
 	specs := make([]fwkdl.CrossReplicaSpec, 0, len(p.contributors))
 	for _, c := range p.contributors {
-		specs = append(specs, c.CrossReplicaState())
+		spec := c.CrossReplicaState()
+		if spec.CycleRead != nil {
+			spec.Read = spec.CycleRead()
+		}
+		specs = append(specs, spec)
 	}
 	p.mu.RLock()
 	endpointIDs := make([]string, 0, len(snapshot))

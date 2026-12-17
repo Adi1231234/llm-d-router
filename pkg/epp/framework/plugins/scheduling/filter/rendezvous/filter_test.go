@@ -869,6 +869,28 @@ func TestMovedSharedAcrossHubReplicas(t *testing.T) {
 	}
 }
 
+// TestCycleReadWalksOncePerCycle: a publish cycle reads every cluster from one walk of the moved
+// table, the next cycle sees the entries written since, and Read stays live.
+func TestCycleReadWalksOncePerCycle(t *testing.T) {
+	f := newFilter(t, baseConfig(), newGuard())
+	spec := f.CrossReplicaState()
+	f.remember(1, "ns/a", false)
+	read := spec.CycleRead()
+	if got := read("ns/a").(movedKeys); len(got) != 1 {
+		t.Fatalf("read %d entries of ns/a, want 1", len(got))
+	}
+	f.remember(2, "ns/b", false)
+	if got := read("ns/b").(movedKeys); len(got) != 0 {
+		t.Fatalf("read %d entries of ns/b in the same cycle, want its walk's 0", len(got))
+	}
+	if got := spec.CycleRead()("ns/b").(movedKeys); len(got) != 1 {
+		t.Fatalf("read %d entries of ns/b in the next cycle, want 1", len(got))
+	}
+	if got := spec.Read("ns/b").(movedKeys); len(got) != 1 {
+		t.Fatalf("Read gave %d entries of ns/b, want the live 1", len(got))
+	}
+}
+
 // TestMovedImportedOffRequestPath: with a syncer that gives the data layer the peers' entries, the
 // spill from hub A reaches hub B through ImportCrossReplica, and hub B no longer reads the attribute.
 func TestMovedImportedOffRequestPath(t *testing.T) {
